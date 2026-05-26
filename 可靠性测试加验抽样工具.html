@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>可靠性测试加验样本计算器（Fisher 精确检验）</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 700px;
+            margin: 40px auto;
+            padding: 0 20px;
+            background-color: #f5f7fa;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #2c3e50;
+            text-align: center;
+        }
+        .input-group {
+            margin: 15px 0;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #34495e;
+        }
+        input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #bdc3c7;
+            border-radius: 6px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+        button {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            width: 100%;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #2980b9;
+        }
+        .result {
+            margin-top: 25px;
+            padding: 15px;
+            background-color: #e8f4fc;
+            border-radius: 6px;
+            border-left: 4px solid #3498db;
+        }
+        .note {
+            margin-top: 20px;
+            font-size: 14px;
+            color: #7f8c8d;
+            line-height: 1.6;
+        }
+        .warning {
+            color: #c0392b;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>可靠性测试加验样本计算器</h1>
+
+        <div class="input-group">
+            <label for="total">原始测试总样本数：</label>
+            <input type="number" id="total" min="1" placeholder="例如：50" value="50">
+        </div>
+
+        <div class="input-group">
+            <label for="ng">原始测试 NG 数：</label>
+            <input type="number" id="ng" min="0" placeholder="例如：2" value="2">
+        </div>
+
+        <button onclick="calculateSample()">计算所需加验样本</button>
+
+        <div class="result" id="result" style="display: none;">
+            <h3>计算结果</h3>
+            <p id="resultText"></p>
+        </div>
+
+        <div class="note">
+            <h4>使用说明</h4>
+            <ul>
+                <li>场景：原始批次测试出现 NG，需要加验同一批次产品。</li>
+                <li>核心假设：加验过程100%可靠，<strong>若加验样本全部OK</strong>，则可推断原始NG为测试问题。</li>
+                <li>标准：Fisher 单侧精确检验，显著性水平 α = 0.05。</li>
+                <li>输出：使 p 值 &lt; 0.05 所需的最小加验样本数 n。</li>
+                <li class="warning">⚠ 注意：本工具假设加验样本全部合格，若加验中出现 NG，则结论不成立。</li>
+            </ul>
+        </div>
+    </div>
+
+    <script>
+        // 使用乘积法计算超几何概率，彻底避免阶乘溢出
+        function calculateP(ng, ok, n) {
+            // P = ∏_{i=1}^{ng} (ok + i) / (ok + n + i)
+            let p = 1.0;
+            for (let i = 1; i <= ng; i++) {
+                p *= (ok + i) / (ok + n + i);
+            }
+            return p;
+        }
+
+        function calculateSample() {
+            const total = parseInt(document.getElementById('total').value);
+            const ng = parseInt(document.getElementById('ng').value);
+
+            // 输入验证
+            if (isNaN(total) || isNaN(ng) || ng < 0 || ng > total || total < 1) {
+                alert('请输入有效的数字！要求：总样本数 ≥ 1，0 ≤ NG数 ≤ 总样本数。');
+                return;
+            }
+            if (total > 10000) {
+                if (!confirm('总样本数较大，计算可能较慢，是否继续？')) return;
+            }
+
+            const ok = total - ng;
+
+            // 特殊情况：原始测试全部合格，无需加验
+            if (ng === 0) {
+                document.getElementById('result').style.display = 'block';
+                document.getElementById('resultText').innerHTML =
+                    `原始测试：总样本数 ${total}，NG数 0，OK数 ${ok}<br>` +
+                    `<strong>原始测试全部合格，无需加验。</strong>`;
+                return;
+            }
+
+            // 寻找最小 n 使 P < 0.05
+            let n = 1;
+            const maxN = 100000; // 安全上限
+            let p = 1.0;
+            while (p >= 0.05 && n <= maxN) {
+                p = calculateP(ng, ok, n);
+                n++;
+            }
+
+            if (n > maxN) {
+                document.getElementById('result').style.display = 'block';
+                document.getElementById('resultText').innerHTML =
+                    `原始测试：总样本数 ${total}，NG数 ${ng}，OK数 ${ok}<br>` +
+                    `在 ${maxN} 个加验样本内仍未达到 p < 0.05。请检查数据或联系开发者。`;
+                return;
+            }
+
+            const minN = n - 1;
+            document.getElementById('result').style.display = 'block';
+            document.getElementById('resultText').innerHTML =
+                `原始测试：总样本数 ${total}，NG数 ${ng}，OK数 ${ok}<br>` +
+                `所需最小加验样本数：<strong>${minN}</strong><br>` +
+                `当加验的 <strong>${minN}</strong> 个样本 <strong>全部OK</strong> 时，p 值约为：${p.toFixed(6)} < 0.05<br>` +
+                `统计上具有显著性差异，可推断原始 NG 更可能由测试问题引起，而非产品可靠性问题。`;
+        }
+    </script>
+</body>
+</html>
